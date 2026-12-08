@@ -28,6 +28,9 @@ Two checks give this message: the server's version is below 20, or its `utils/wa
 
 ## Build and install
 
+Get the sources with `git clone https://github.com/DmitryNFomin/pg_wait_event_tracing.git`. The build needs only the
+files; `tools/check-sources.sh` needs the git work tree.
+
 ```
 make PG_CONFIG=/path/to/pg_config
 make PG_CONFIG=/path/to/pg_config install
@@ -42,8 +45,8 @@ The module must be loaded at server start. In `postgresql.conf`:
 shared_preload_libraries = 'pg_wait_event_tracing'
 ```
 
-Loading it in a session (`LOAD`) raises an error. After a restart, in each database where the views and functions
-are wanted:
+Without the preload, loading it in a session (`LOAD`) raises an error. After a restart, in each database where the
+views and functions are wanted:
 
 ```
 CREATE EXTENSION pg_wait_event_tracing;
@@ -64,6 +67,11 @@ The extension has one version, `1.0`, and no update path. `pg_get_loaded_modules
 
 With `capture = off` at server start the module registers nothing per process and does no work per statement,
 transaction or wait.
+
+The module registers one custom cumulative statistics kind, id 31, under the name `pg_wait_event_tracing`, when
+`pg_wait_event_tracing.capture` is not `off` at server start. The id is reserved for it on
+https://wiki.postgresql.org/wiki/CustomCumulativeStats. The kind stores nothing. If another loaded module registers
+the same id, the server does not start and reports the duplicate.
 
 ## Views and functions
 
@@ -188,14 +196,15 @@ Then, as a user that may run `initdb` (not root):
 make PG_CONFIG=/path/to/pg_config installcheck
 ```
 
-Some tests need a server built with `--enable-cassert`, and some need injection points; on other servers they skip
-those parts. PL/Perl and PL/Python parts skip when the languages are not installed. Test output is in
-`tmp_check/`; a failing regression script leaves its differences in `tmp_check/regress/regression.diffs`, which the
-test also prints.
+Some tests need a server built with `--enable-cassert`, and some need injection points; on other servers those test
+files, or the parts of a file that need it, are skipped. PL/Perl and PL/Python parts skip when the languages are not
+installed. Test output is in `tmp_check/`; a failing regression script leaves its differences in
+`tmp_check/regress/regression.diffs`, which the test also prints.
 
 ## Where the sources come from
 
-The module's files are copies of the files of one commit of the fork; nothing in them is edited here.
+The module's files are copies of the files of one commit of the fork, https://github.com/DmitryNFomin/postgres;
+nothing in them is edited here.
 
 - `SOURCES.sha256` lists every copied file with its SHA-256 hash, in the format of `sha256sum`.
 - `SOURCES.origin` names the fork's tag (`fork_tag`), the commit it points to (`fork_commit`) and the core commit
