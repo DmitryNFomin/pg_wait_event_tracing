@@ -16,7 +16,8 @@ same source files, byte for byte, with a build and test setup for PGXS (see "Whe
 - The server's development files (`pg_config`, the server headers and the PGXS makefiles), which `make install`
   of the server installs.
 
-Built against a server without the patch, the compilation stops at once with
+Built against a server without the patch, the compilation stops early. Against PostgreSQL 19 or an unpatched
+20devel server it stops at once with
 
 ```
 #error "pg_wait_event_tracing needs the wait-event drain API (CF 6984 v18)"
@@ -24,7 +25,8 @@ Built against a server without the patch, the compilation stops at once with
 
 Two checks give this message: the server's version is below 20, or its `utils/wait_event.h` does not define
 `WAIT_EVENT_MAX_CONSUMERS`. A compiler that goes on after the first error then also reports that
-`utils/wait_event_timing.h` does not exist; that header exists only with the core patch.
+`utils/wait_event_timing.h` does not exist; that header exists only with the core patch. Against PostgreSQL 18 or
+older the compilation stops even earlier, at a server header that does not exist there (`storage/locktag.h`).
 
 ## Build and install
 
@@ -117,8 +119,8 @@ Instance totals (all processes that ever captured since server start, exited one
 - `pg_wait_event_report(seconds, include_idle)`: snapshot, sleep, snapshot, diff. Run it from a session with
   capture off, or its own sleep is counted.
 
-Superuser only: `pg_wait_event_tracing_bench_drain()` and `pg_wait_event_tracing_bench_trace()`, micro-benchmarks
-of the drain path.
+Superuser only: `pg_wait_event_tracing_bench_drain(n, k)` and `pg_wait_event_tracing_bench_trace(n, k,
+ring_records)`, micro-benchmarks of the drain path.
 
 ### NULL arguments
 
@@ -130,10 +132,11 @@ leaves out the idle events (wait event type `Activity` and the `Client` event `C
 
 - Visibility of idle backends. The views show what has been drained. A backend's last waits before it goes idle
   stay in its buffer until its next activity or its exit: with `drain_at_idle = off` (the default) the statistics
-  and the totals of an idle backend lag by up to 10 ms of its wait activity or 1536 waits, plus its commit's WAL
-  flush and synchronous replication waits. `drain_at_idle = on` drains at commit and, at the trace level, at the
-  end of each top-level statement, at a small cost per transaction. An aborted transaction's last waits, and the
-  commit marker of a read-only commit, still wait for the backend's next activity.
+  and the totals of an idle backend lag by up to 10 ms of its wait activity or three quarters of its buffer (1536
+  waits with the default 2048 records), plus its commit's WAL flush and synchronous replication waits.
+  `drain_at_idle = on` drains at commit and, at the trace level, at the end of each top-level statement, at a small
+  cost per transaction. An aborted transaction's last waits, and the commit marker of a read-only commit, still
+  wait for the backend's next activity.
 - Idle markers. At the trace level the `Idle` and `IdleInTransaction` markers are written when the idle period
   ends, that is, when the next request arrives, not when it starts.
 - Depth after a switch. Statement frames are pushed only at the trace level. When a session switches to `trace`
