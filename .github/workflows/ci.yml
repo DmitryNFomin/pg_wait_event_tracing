@@ -1,0 +1,169 @@
+# CI for pg_wait_event_tracing (PGXS).
+#
+# sources:       tools/check-sources.sh, provenance included
+# test:          builds the patched core once per configuration (cached in
+#                /opt/pgcore), then the module with PGXS, and runs
+#                "make installcheck"
+# release-guard: on a tag push only, after both: refuses a release whose
+#                source still uses the experimental pgstats kind id or whose
+#                SOURCES.origin does not name the fork's release tag
+
+name: CI
+
+on:
+  push:
+  pull_request:
+
+env:
+  # The fork that carries the core patch and the module's sources.
+  FORK_URL: https://github.com/OWNER/postgres.git
+  PG_PREFIX: /opt/pgcore
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  sources:
+    name: Sources
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Check the guarded files
+        run: bash tools/check-sources.sh --fork "$FORK_URL"
+
+  test:
+    name: Test (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    container:
+      image: ghcr.io/anarazel/pg-vm-images/main/linux_debian_ci/trixie/linux-autoconf:latest
+      options: --privileged --pid=host --ipc=host --ulimit memlock=-1:-1
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: assert
+            configure: --enable-cassert --enable-injection-points --enable-debug --enable-tap-tests --with-perl --with-python
+          - name: release
+            configure: --enable-tap-tests --with-perl --with-python
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Prepare workspace
+        run: |
+          useradd -m postgres
+
+      - name: Fingerprint
+        id: fp
+        run: |
+          core=$(sed -n 's/^core_commit=//p' SOURCES.origin)
+          test -n "$core"
+          fp=$({ cat /etc/os-release; gcc -dumpfullversion; echo "${{ matrix.configure }}"; } | sha256sum | cut -c1-16)
+          echo "core=$core" >> "$GITHUB_OUTPUT"
+          echo "fp=$fp" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the core build
+        id: cache
+        uses: actions/cache/restore@v5
+        with:
+          path: /opt/pgcore
+          key: pgcore-${{ steps.fp.outputs.core }}-${{ matrix.name }}-${{ steps.fp.outputs.fp }}
+
+      - name: Build and install the core
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          git init -q /tmp/pgsrc
+          cd /tmp/pgsrc
+          git fetch -q --depth=1 "$FORK_URL" "${{ steps.fp.outputs.core }}"
+          git checkout -q FETCH_HEAD
+          ./configure --prefix="$PG_PREFIX" ${{ matrix.configure }}
+          make -s -j"$(nproc)"
+          make -s install
+          make -s -C contrib/auto_explain install
+          make -s -C src/test/modules/test_wait_timing install
+          if [ "${{ matrix.name }}" = assert ]; then
+            make -s -C src/test/modules/injection_points install
+          fi
+
+      - name: Save the core build
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: /opt/pgcore
+          key: pgcore-${{ steps.fp.outputs.core }}-${{ matrix.name }}-${{ steps.fp.outputs.fp }}
+
+      - name: Build and install the module
+        run: |
+          make PG_CONFIG="$PG_PREFIX/bin/pg_config" COPT=-Werror
+          make PG_CONFIG="$PG_PREFIX/bin/pg_config" install
+          make PG_CONFIG="$PG_PREFIX/bin/pg_config" install-test-module
+
+      - name: Hand the checkout to the postgres user
+        run: |
+          chown -R postgres:postgres .
+
+      # initdb refuses to run as root.
+      - name: Installcheck
+        shell: su postgres -c "bash --noprofile --norc -eo pipefail {0}"
+        run: |
+          make PG_CONFIG="${{ env.PG_PREFIX }}/bin/pg_config" installcheck PROVE_FLAGS=--timer
+
+      - name: No skipped assert or injection-point tests
+        if: matrix.name == 'assert'
+        run: |
+          shopt -s nullglob
+          logs=(tmp_check/log/regress_log_*)
+          if [ ${#logs[@]} -eq 0 ]; then
+            echo "no tmp_check/log/regress_log_* files"
+            exit 1
+          fi
+          if grep -H -e 'Injection points not supported' \
+              -e 'compiled in only with assertions' \
+              -e 'only in assert-enabled builds' "${logs[@]}"; then
+            echo "a test skipped a part that the assert configuration must run (lines above)"
+            exit 1
+          fi
+
+      - name: Upload test output
+        if: failure() && !cancelled()
+        uses: actions/upload-artifact@v7
+        with:
+          name: tmp_check-${{ matrix.name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            tmp_check/
+            **/regression.diffs
+          if-no-files-found: ignore
+
+  release-guard:
+    name: Release guard
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [sources, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Refuse a release with the experimental pgstats kind id
+        run: |
+          def=$(grep -E '^#define[[:space:]]+PWET_PGSTAT_KIND[[:space:]]' pg_wait_event_tracing.c) || {
+            echo "pg_wait_event_tracing.c: no #define PWET_PGSTAT_KIND line"
+            exit 1
+          }
+          echo "$def"
+          case "$def" in
+            *PGSTAT_KIND_EXPERIMENTAL*)
+              echo "refusing the release: PWET_PGSTAT_KIND is still PGSTAT_KIND_EXPERIMENTAL"
+              exit 1 ;;
+          esac
+
+      - name: Refuse a release not taken from the fork's release tag
+        run: |
+          if ! grep -qx 'fork_tag=pg_wait_event_tracing-1.0' SOURCES.origin; then
+            cat SOURCES.origin
+            echo "refusing the release: SOURCES.origin does not name pg_wait_event_tracing-1.0"
+            exit 1
+          fi

@@ -1,0 +1,7 @@
+*.o
+*.so
+*.bc
+results/
+tmp_check/
+log/
+regression.*
