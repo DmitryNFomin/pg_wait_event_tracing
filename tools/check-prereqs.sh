@@ -66,7 +66,7 @@ fi
 # 4. auto_explain, loaded by t/007_lazy_hooks.pl.
 found=
 for f in "$pkglibdir"/auto_explain.so "$pkglibdir"/auto_explain.dylib "$pkglibdir"/auto_explain.dll; do
-	[ -e "$f" ] && found=1
+	[ -f "$f" ] && found=1
 done
 if [ -z "$found" ]; then
 	report "module auto_explain (no auto_explain.so, .dylib or .dll in $pkglibdir)" \
