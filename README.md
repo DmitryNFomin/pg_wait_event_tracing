@@ -222,10 +222,12 @@ To check the copies:
 tools/check-sources.sh --offline
 ```
 
-checks every hash and that every tracked file of the copied kinds is listed. Without `--offline` it also fetches
-the fork commit from the fork (`--fork <URL or path>`; the default is the fork's public URL), regenerates both
-files from it with `tools/gen-sources-sha256.sh` and compares them, and checks that the fork commit changes no core
-file of `core_commit` outside the module's directories. CI runs it on every push.
+checks every hash, that every tracked file of the copied kinds is listed, and that each listed file is a regular
+file with mode 100644 in the index. Without `--offline` it also fetches the fork commit from the fork
+(`--fork <URL or path>`; the default is the fork's public URL), regenerates both files from it with
+`tools/gen-sources-sha256.sh` and compares them, compares the committed blob of every listed file with the
+fork's, and checks that the fork commit changes no core file of `core_commit` outside the module's directories.
+CI runs it on every push.
 
 `tools/gen-sources-sha256.sh --extract <dir> <fork clone> <tag>` writes the copied files and both `SOURCES` files
 from a fork commit; that is how this repository's copies are made.

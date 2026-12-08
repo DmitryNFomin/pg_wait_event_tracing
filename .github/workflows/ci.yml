@@ -113,7 +113,7 @@ jobs:
         run: |
           make PG_CONFIG="${{ env.PG_PREFIX }}/bin/pg_config" installcheck PROVE_FLAGS=--timer
 
-      - name: No skipped assert or injection-point tests
+      - name: No skip caused by the configuration
         if: matrix.name == 'assert'
         run: |
           shopt -s nullglob
@@ -167,6 +167,6 @@ jobs:
         run: |
           if ! grep -qx 'fork_tag=pg_wait_event_tracing-1.0' SOURCES.origin; then
             cat SOURCES.origin
-            echo "refusing the release: SOURCES.origin does not name pg_wait_event_tracing-1.0"
+            echo "SOURCES.origin does not name the fork's release tag pg_wait_event_tracing-1.0"
             exit 1
           fi
