@@ -24,7 +24,7 @@
 
 set -euo pipefail
 
-FORK_URL=https://github.com/OWNER/postgres.git
+FORK_URL=https://github.com/DmitryNFomin/postgres.git
 
 offline=
 fork=$FORK_URL

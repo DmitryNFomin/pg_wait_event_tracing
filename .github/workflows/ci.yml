@@ -16,7 +16,7 @@ on:
 
 env:
   # The fork that carries the core patch and the module's sources.
-  FORK_URL: https://github.com/OWNER/postgres.git
+  FORK_URL: https://github.com/DmitryNFomin/postgres.git
   PG_PREFIX: /opt/pgcore
 
 defaults:
